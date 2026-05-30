@@ -1,0 +1,60 @@
+# Render Blueprint — one-click deploy of the exam portal.
+# Provisions: Django API (web service) + React SPA (static site) + Postgres.
+# Apply via Render dashboard → New → Blueprint → pick this repo.
+# Free tier note: the API spins down after ~15 min idle (cold start on next
+# hit), and the free Postgres is time-limited. Uploaded media is ephemeral.
+
+databases:
+  - name: exam-portal-db
+    plan: free
+    databaseName: exam_portal
+    user: exam
+
+services:
+  # --- Django REST API ---
+  - type: web
+    name: exam-portal-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python manage.py collectstatic --noinput &&
+      python manage.py migrate &&
+      python manage.py seed
+    startCommand: gunicorn config.wsgi:application
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: exam-portal-db
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: WEB_CONCURRENCY
+        value: "2"
+
+  # --- React SPA (Vite static build) ---
+  - type: web
+    name: exam-portal-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "20.18.0"
+      # Backend hostname → consumed by src/api/client.ts (prefixes https + /api).
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: exam-portal-api
+          property: host
+    routes:
+      # SPA fallback so client-side routes resolve to index.html.
+      - type: rewrite
+        source: /*
+        destination: /index.html

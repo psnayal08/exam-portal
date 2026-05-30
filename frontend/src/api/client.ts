@@ -17,7 +17,20 @@ export const tokenStore = {
   },
 };
 
-export const api = axios.create({ baseURL: "/api" });
+// Resolve the API base URL. In dev (or when same-origin) this is "/api" and
+// Vite proxies it. In production, VITE_API_URL points at the backend service;
+// it may be a bare host (e.g. from Render's `fromService`) or a full URL.
+function resolveApiBase(): string {
+  const raw = import.meta.env.VITE_API_URL?.trim();
+  if (!raw) return "/api";
+  let base = /^https?:\/\//.test(raw) ? raw : `https://${raw}`;
+  base = base.replace(/\/+$/, "");
+  return base.endsWith("/api") ? base : `${base}/api`;
+}
+
+export const API_BASE = resolveApiBase();
+
+export const api = axios.create({ baseURL: API_BASE });
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = tokenStore.getAccess();
@@ -34,7 +47,7 @@ async function refreshAccessToken(): Promise<string | null> {
   const refresh = tokenStore.getRefresh();
   if (!refresh) return null;
   try {
-    const { data } = await axios.post("/api/auth/refresh/", { refresh });
+    const { data } = await axios.post(`${API_BASE}/auth/refresh/`, { refresh });
     tokenStore.setAccess(data.access);
     return data.access;
   } catch {
